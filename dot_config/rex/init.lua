@@ -5,12 +5,15 @@
 --
 -- Navigation at a glance (h/j/k/l everywhere, one modifier per level):
 --   ctrl          h/j/k/l   move between panes, and nvim splits
+--   ctrl          h         at the left edge: step into the tab bar, where
+--                           ctrl+j / ctrl+k change tab and ctrl+l steps back
 --   alt+cmd       h/j/k/l   move between panes, always
 --   shift+cmd     h/l       previous / next tab
 --   shift+cmd     k/j       previous / next session
 --   ctrl+cmd      h/j/k/l   resize the focused pane
---   cmd+1..9, cmd+k, alt+cmd+[ and ] are Rex defaults: go to tab, pick a
---   session, and jump back / forward through recently focused panes.
+--   cmd           h/j/k/l   split left / down / up / right
+--   cmd+1..9, alt+cmd+[ and ] are Rex defaults: go to tab, and jump back /
+--   forward through recently focused panes.
 
 local TERMINAL = "com.superlogical.terminal"
 
@@ -27,12 +30,18 @@ rex.action({
     rex.client.queue("client.theme.import", {
       path = config_home .. "/rex/themes/tokyonight-moon",
     })
+    -- The import fills the dark theme slot, which Rex only shows in dark
+    -- appearance. Stay dark even when macOS is in light mode.
+    rex.client.queue("client.setting.interface.appearance.scheme", { value = "dark" })
   end,
 })
 
--- Splits (cmd+h is macOS Hide and cmd+k is the session picker)
+-- Splits. cmd+k replaces Rex's default, the session picker, which stays in
+-- the command palette as "Change Session…". cmd+h is also macOS's Hide.
+rex.bind("cmd+h", "pane.split", { direction = "left" })
 rex.bind("cmd+l", "pane.split", { direction = "right" })
 rex.bind("cmd+j", "pane.split", { direction = "down" })
+rex.bind("cmd+k", "pane.split", { direction = "up" })
 
 -- Pane focus
 rex.bind("alt+cmd+k", "pane.focus", { direction = "up" })
@@ -46,7 +55,8 @@ rex.bind("alt+cmd+h", "pane.focus", { direction = "left" })
 -- its own splits and runs `rex focus` when it reaches its edge (see
 -- nvim/lua/plugins/navigator.lua). Otherwise Rex moves focus itself. When no
 -- pane lies in that direction the key goes to the program, so ctrl+l still
--- clears the screen in a pane with nothing to its right.
+-- clears the screen in a pane with nothing to its right. The left edge is the
+-- exception: the tab bar is there, so ctrl+h steps into it (see Tab bar).
 local function in_vim()
   local process = rex.block.call(TERMINAL, "process", {})
   local foreground = process and process.foreground
@@ -58,15 +68,29 @@ local function in_vim()
     or name == "nvimdiff" or name == "vimdiff"
 end
 
+-- Moves focus to the pane in a direction and returns whether there was one.
+local function focus_pane(direction)
+  local before = rex.session.view({})
+  local after = rex.session.focus_direction({ direction = direction, wrap = false })
+  -- The revision only goes up when focus moved.
+  return before ~= nil and after ~= nil and after.revision ~= before.revision
+end
+
+local TAB_BAR = { action = "client.mode.enter", args = { name = "tabs" } }
+
 local function navigate(direction)
   return function()
     if in_vim() then
       return false
     end
-    local before = rex.session.view({})
-    local after = rex.session.focus_direction({ direction = direction, wrap = false })
-    -- The revision only goes up when focus moved.
-    return before ~= nil and after ~= nil and after.revision ~= before.revision
+    if focus_pane(direction) then
+      return true
+    end
+    if direction == "left" then
+      rex.client.perform(TAB_BAR)
+      return true
+    end
+    return false
   end
 end
 
@@ -74,6 +98,32 @@ rex.bind("ctrl+h", navigate("left"))
 rex.bind("ctrl+j", navigate("down"))
 rex.bind("ctrl+k", navigate("up"))
 rex.bind("ctrl+l", navigate("right"))
+
+-- What nvim runs at the edge of its splits: `rex do navigate direction=left`.
+rex.action({
+  name = "navigate",
+  title = "Focus Pane or Tab Bar",
+  category = "Navigation",
+  args = { direction = "string" },
+  run = function(_, args)
+    if not focus_pane(args.direction) and args.direction == "left" then
+      rex.client.queue(TAB_BAR.action, TAB_BAR.args)
+    end
+  end,
+})
+
+-- Tab bar. A mode that stands in for keyboard focus in the tab bar on the
+-- left: ctrl+h from the leftmost pane enters it, ctrl+j / ctrl+k (or j / k)
+-- change tab, and ctrl+l, l, enter or escape go back to the pane. It is
+-- exclusive, so nothing is typed into the terminal while it is active.
+rex.mode("tabs", { exclusive = true })
+rex.bind("tabs/ctrl+j", "client.tab.next")
+rex.bind("tabs/ctrl+k", "client.tab.previous")
+rex.bind("tabs/j", "client.tab.next")
+rex.bind("tabs/k", "client.tab.previous")
+rex.bind("tabs/ctrl+l", "client.mode.exit")
+rex.bind("tabs/l", "client.mode.exit")
+rex.bind("tabs/enter", "client.mode.exit")
 
 -- Tabs
 rex.bind("shift+cmd+h", "client.tab.previous")
