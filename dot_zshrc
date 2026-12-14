@@ -14,11 +14,12 @@ zmodload zsh/complist
 compinit
 _comp_options+=(globdots)
 
-alias tf='cd ~/Projects/tribys/'
-alias tb='cd ~/Projects/tribys_back/'
-alias ti='cd ~/Projects/tribys_infra/'
+alias tf='cd ~/Projects/tribys_org/tribys/'
+alias tb='cd ~/Projects/tribys_org/tribys_back/'
+alias ti='cd ~/Projects/tribys_org/tribys_infra/'
 alias config='cd ~/.local/share/chezmoi/'
 alias vim='nvim'
+alias glogall="git log --exclude='refs/remotes/origin/dependabot/*' --all --decorate --oneline --graph"
 
 
 bindkey "^[^[[C" forward-word
